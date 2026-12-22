@@ -1,5 +1,6 @@
 package com.atlaso.controller.dto
 
+import com.atlaso.domain.book.BookStatus
 import com.atlaso.domain.order.Order
 import java.time.Instant
 import java.util.UUID
@@ -66,3 +67,29 @@ data class AdminOrderDto(
         )
     }
 }
+
+/** A book in the admin list. [latest] marks the trip's newest version (the one the customer sees). */
+data class AdminBookDto(
+    val id: UUID,
+    val tripId: UUID,
+    val version: Int,
+    val title: String,
+    val status: BookStatus,
+    val generatedAt: Instant?,
+    val ownerEmail: String?,
+    val ownerName: String?,
+    val pageCount: Int,
+    val latest: Boolean,
+    /** Set when this exact book was ordered. */
+    val orderNumber: Long?,
+)
+
+/** Everything the read-only book preview needs: the book as the customer API returns it, plus its trip's photos. */
+data class AdminBookPreviewDto(
+    val book: BookResponse,
+    val photos: List<PhotoResponse>,
+    val ownerEmail: String?,
+    val ownerName: String?,
+    val latest: Boolean,
+    val orderNumber: Long?,
+)

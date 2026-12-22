@@ -1,5 +1,7 @@
 package com.atlaso.controller
 
+import com.atlaso.controller.dto.AdminBookDto
+import com.atlaso.controller.dto.AdminBookPreviewDto
 import com.atlaso.controller.dto.AdminOrderDto
 import com.atlaso.controller.dto.ShipRequest
 import com.atlaso.service.AdminService
@@ -28,6 +30,13 @@ class AdminController(
     @PostMapping("/orders/{id}/ship")
     fun ship(@PathVariable id: UUID, @RequestBody(required = false) body: ShipRequest?): ResponseEntity<AdminOrderDto> =
         ResponseEntity.ok(adminService.markShipped(id, body?.trackingNumber))
+
+    @GetMapping("/books")
+    fun books(): ResponseEntity<List<AdminBookDto>> = ResponseEntity.ok(adminService.listBooks())
+
+    /** A book plus its photos, for the read-only preview on the customer site. */
+    @GetMapping("/books/{id}")
+    fun book(@PathVariable id: UUID): ResponseEntity<AdminBookPreviewDto> = ResponseEntity.ok(adminService.bookPreview(id))
 
     @GetMapping("/orders/{id}/receipt")
     fun receipt(@PathVariable id: UUID): ResponseEntity<ByteArray> {

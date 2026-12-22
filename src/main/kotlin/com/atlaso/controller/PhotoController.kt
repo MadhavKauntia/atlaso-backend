@@ -18,17 +18,11 @@ import java.util.UUID
 @RequestMapping("/api/trips/{tripId}/photos")
 class PhotoController(
     private val photoUploadService: PhotoUploadService,
-    private val storageService: StorageService
+    private val storageService: StorageService,
+    private val photoResponses: PhotoResponseFactory
 ) {
 
-    /** Builds a PhotoResponse including direct (presigned) image + thumbnail URLs. */
-    private fun toResponse(photo: com.atlaso.domain.photo.Photo): PhotoResponse {
-        val url = runCatching { storageService.getAccessUrl(photo.storageKey, photo.contentType) }.getOrNull()
-        val thumbUrl = photo.thumbnailKey?.let {
-            runCatching { storageService.getAccessUrl(it, "image/jpeg") }.getOrNull()
-        }
-        return PhotoResponse.from(photo, url, thumbUrl)
-    }
+    private fun toResponse(photo: com.atlaso.domain.photo.Photo): PhotoResponse = photoResponses.toResponse(photo)
 
     // Photo creation is exclusively via the presigned initiate/confirm flow below, which enforces
     // the trip lock, count/byte quota, one-time grant binding, and real-image validation. The old
