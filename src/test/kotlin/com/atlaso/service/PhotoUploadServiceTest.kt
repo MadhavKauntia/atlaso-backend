@@ -7,7 +7,7 @@ import com.atlaso.domain.photo.PhotoMetadata
 import com.atlaso.domain.photo.UploadGrant
 import com.atlaso.domain.trip.Trip
 import com.atlaso.domain.trip.TripStatus
-import com.atlaso.repository.BookRepository
+import com.atlaso.repository.OrderRepository
 import com.atlaso.repository.PhotoRepository
 import com.atlaso.repository.TripRepository
 import com.atlaso.repository.UploadGrantRepository
@@ -32,8 +32,8 @@ class PhotoUploadServiceTest {
     private val tripService = mock<TripService>()
     private val grantRepo = mock<UploadGrantRepository>()
     private val tripRepo = mock<TripRepository>()
-    private val bookRepo = mock<BookRepository>()
-    private val svc = PhotoUploadService(photoRepo, storage, tripService, grantRepo, tripRepo, bookRepo)
+    private val orderRepo = mock<OrderRepository>()
+    private val svc = PhotoUploadService(photoRepo, storage, tripService, grantRepo, tripRepo, orderRepo)
 
     private val tripId = UUID.randomUUID()
     private val photoId = UUID.randomUUID()
@@ -80,8 +80,8 @@ class PhotoUploadServiceTest {
     }
 
     @Test
-    fun `initiate is rejected once a book has been generated for the trip`() {
-        whenever(bookRepo.existsByTripId(tripId)).thenReturn(true) // photo set is locked
+    fun `initiate is rejected once the trip has been ordered`() {
+        whenever(orderRepo.existsByTripId(tripId)).thenReturn(true) // photo set is locked
         assertThrows(IllegalArgumentException::class.java) {
             svc.initiateUploads(
                 tripId,
@@ -92,8 +92,20 @@ class PhotoUploadServiceTest {
     }
 
     @Test
-    fun `confirm is rejected once a book exists (grant initiated before the book, confirmed after)`() {
-        whenever(bookRepo.existsByTripId(tripId)).thenReturn(true) // book was generated after the grant
+    fun `initiate is allowed after a book is generated, as long as the trip isn't ordered`() {
+        whenever(orderRepo.existsByTripId(tripId)).thenReturn(false)
+        whenever(storage.getUploadUrl(any(), any(), any())).thenReturn("https://upload")
+        val res = svc.initiateUploads(
+            tripId,
+            listOf(InitiateUploadRequest(filename = "a.jpg", contentType = "image/jpeg", fileSize = 1000)),
+            userId = UUID.randomUUID()
+        )
+        assertEquals(1, res.size)
+    }
+
+    @Test
+    fun `confirm is rejected once the trip is ordered (grant initiated before the order, confirmed after)`() {
+        whenever(orderRepo.existsByTripId(tripId)).thenReturn(true) // order was placed after the grant
         assertThrows(IllegalArgumentException::class.java) { svc.confirmUploads(tripId, listOf(conf())) }
     }
 
