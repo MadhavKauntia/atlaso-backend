@@ -7,6 +7,17 @@ import java.util.UUID
 
 data class ShipRequest(val trackingNumber: String? = null)
 
+/** Either an existing [couponCode], or [generateCoupon] for a fresh single-use code on the nudge offer. Neither = no coupon. */
+data class NudgeRequest(val couponCode: String? = null, val generateCoupon: Boolean = false)
+
+data class NudgeResult(
+    val tripId: UUID,
+    val email: String,
+    val bookId: UUID,
+    val couponCode: String?,
+    val finalPriceMinor: Long?,
+)
+
 data class AdminOrderDto(
     val id: UUID,
     val number: Long,

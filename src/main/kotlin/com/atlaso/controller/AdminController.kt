@@ -4,6 +4,8 @@ import com.atlaso.controller.dto.AdminBookDto
 import com.atlaso.controller.dto.AdminBookPreviewDto
 import com.atlaso.controller.dto.AdminOrderDto
 import com.atlaso.controller.dto.ShipRequest
+import com.atlaso.controller.dto.NudgeRequest
+import com.atlaso.controller.dto.NudgeResult
 import com.atlaso.service.AdminService
 import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
@@ -30,6 +32,11 @@ class AdminController(
     @PostMapping("/orders/{id}/ship")
     fun ship(@PathVariable id: UUID, @RequestBody(required = false) body: ShipRequest?): ResponseEntity<AdminOrderDto> =
         ResponseEntity.ok(adminService.markShipped(id, body?.trackingNumber))
+
+    /** Emails the trip owner a "your book is still waiting" nudge, optionally with an existing or freshly generated coupon. */
+    @PostMapping("/trips/{id}/nudge")
+    fun nudge(@PathVariable id: UUID, @RequestBody(required = false) body: NudgeRequest?): ResponseEntity<NudgeResult> =
+        ResponseEntity.ok(adminService.sendNudge(id, body?.couponCode, body?.generateCoupon ?: false))
 
     @GetMapping("/books")
     fun books(): ResponseEntity<List<AdminBookDto>> = ResponseEntity.ok(adminService.listBooks())

@@ -86,6 +86,14 @@ atlaso:
   orders:
     # Kill switch for new orders. Set ORDERS_PAUSED=true to stop taking orders.
     paused: ${ORDERS_PAUSED:false}
+  nudge:
+    # Shared Razorpay offer behind every generated nudge coupon. discount-percent must match the
+    # offer's discount in the Razorpay Dashboard (it only drives the email and checkout preview).
+    offer-id: "${NUDGE_OFFER_ID:}"
+    discount-percent: ${NUDGE_DISCOUNT_PERCENT:10}
+    coupon-validity-days: ${NUDGE_COUPON_VALIDITY_DAYS:7}
+    # Must match the offer's max discount in Razorpay (paise). Rs. 300.
+    max-discount-minor: ${NUDGE_MAX_DISCOUNT_MINOR:30000}
   auth:
     jwt-secret: "${JWT_SECRET}"
     google-client-id: "${GOOGLE_CLIENT_ID}"
