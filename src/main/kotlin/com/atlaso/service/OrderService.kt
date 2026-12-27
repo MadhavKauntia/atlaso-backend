@@ -34,6 +34,7 @@ class OrderService(
     private val receiptRenderer: ReceiptRenderer,
     private val orderNotificationService: OrderNotificationService,
     private val slackNotifier: SlackNotifier,
+    private val printPdfJob: PrintPdfJob,
 ) {
     private val logger = LoggerFactory.getLogger(OrderService::class.java)
 
@@ -150,6 +151,8 @@ class OrderService(
         afterCommit { orderNotificationService.sendOrderConfirmation(saved) }
         // Ping #orders once the order is durably committed.
         afterCommit { slackNotifier.notifyOrder(saved) }
+        // Render the print PDF in the background now that the book is locked (no longer at checkout).
+        afterCommit { saved.id?.let { printPdfJob.renderForOrderAsync(it) } }
 
         return saved
     }
@@ -233,6 +236,7 @@ class OrderService(
         // Redemption was already reserved atomically above (no best-effort bump here).
         afterCommit { orderNotificationService.sendOrderConfirmation(saved) }
         afterCommit { slackNotifier.notifyOrder(saved) }
+        afterCommit { saved.id?.let { printPdfJob.renderForOrderAsync(it) } }
 
         return saved
     }

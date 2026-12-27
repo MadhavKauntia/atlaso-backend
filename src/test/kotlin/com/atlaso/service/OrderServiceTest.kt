@@ -35,7 +35,8 @@ class OrderServiceTest {
     private val receipt = mock<ReceiptRenderer>()
     private val notifications = mock<OrderNotificationService>()
     private val slackNotifier = mock<SlackNotifier>()
-    private val svc = OrderService(orderRepo, checkoutRepo, userRepo, tripRepo, tripService, bookGen, payment, coupon, receipt, notifications, slackNotifier)
+    private val printPdfJob = mock<PrintPdfJob>()
+    private val svc = OrderService(orderRepo, checkoutRepo, userRepo, tripRepo, tripService, bookGen, payment, coupon, receipt, notifications, slackNotifier, printPdfJob)
 
     private val tripId = UUID.randomUUID()
     private val userId = UUID.randomUUID()

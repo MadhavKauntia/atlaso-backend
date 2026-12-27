@@ -106,6 +106,23 @@ class BookController(
         return ResponseEntity.ok(BookResponse.from(book))
     }
 
+    /**
+     * Stores the client-rendered cover PNGs at checkout (fast). The print PDF itself is rendered
+     * after payment by [com.atlaso.service.PrintPdfJob], so checkout doesn't wait on it.
+     */
+    @PostMapping("/books/{bookId}/cover-images")
+    fun uploadCoverImages(
+        @PathVariable bookId: UUID,
+        @RequestBody body: ExportBookRequest,
+        @AuthenticationPrincipal jwt: Jwt
+    ): ResponseEntity<Void> {
+        val userId = UUID.fromString(jwt.subject)
+        val coverPng = body.coverImageBase64?.let { java.util.Base64.getDecoder().decode(it) }
+        val backPng = body.backImageBase64?.let { java.util.Base64.getDecoder().decode(it) }
+        pdfExportService.saveCoverImages(bookId, userId, coverPng, backPng)
+        return ResponseEntity.noContent().build()
+    }
+
     @PatchMapping("/books/{bookId}/cover")
     fun saveCoverConfig(
         @PathVariable bookId: UUID,

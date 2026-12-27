@@ -21,6 +21,8 @@ class PrintPdfStore(private val storageService: StorageService) {
 
     companion object {
         fun key(bookId: UUID) = "pdfs/$bookId/book.pdf"
+        fun frontCoverKey(bookId: UUID) = "pdfs/$bookId/front-cover.png"
+        fun backCoverKey(bookId: UUID) = "pdfs/$bookId/back-cover.png"
         fun legacyCoverKey(bookId: UUID) = "pdfs/$bookId/cover.pdf"
         fun legacyInteriorKey(bookId: UUID) = "pdfs/$bookId/photobook.pdf"
 
@@ -49,6 +51,18 @@ class PrintPdfStore(private val storageService: StorageService) {
         val key = key(bookId)
         storageService.store(key, ByteArrayInputStream(pdf), "application/pdf")
         return key
+    }
+
+    /** Stores the client-rendered cover PNGs, used by the after-payment print render. */
+    fun saveCoverImages(bookId: UUID, front: ByteArray?, back: ByteArray?) {
+        front?.let { storageService.store(frontCoverKey(bookId), ByteArrayInputStream(it), "image/png") }
+        back?.let { storageService.store(backCoverKey(bookId), ByteArrayInputStream(it), "image/png") }
+    }
+
+    /** The stored cover PNGs (front, back); either is null if it was never uploaded. */
+    fun loadCoverImages(bookId: UUID): Pair<ByteArray?, ByteArray?> {
+        fun loadOrNull(key: String) = if (storageService.head(key) == null) null else storageService.load(key)
+        return loadOrNull(frontCoverKey(bookId)) to loadOrNull(backCoverKey(bookId))
     }
 
     /** The book's print PDF as one file (merging a legacy cover + interior pair if needed). */

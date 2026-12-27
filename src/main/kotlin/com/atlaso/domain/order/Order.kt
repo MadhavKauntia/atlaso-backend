@@ -102,4 +102,12 @@ data class Order(
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     val createdAt: Instant? = null,
+
+    /** When the print PDF was rendered for this order (after payment). Null = still pending. */
+    @Column(name = "print_pdf_at")
+    var printPdfAt: Instant? = null,
+
+    /** Failed background render attempts; the retry sweep stops at [com.atlaso.service.PrintPdfJob.MAX_ATTEMPTS]. */
+    @Column(name = "print_pdf_attempts", nullable = false)
+    var printPdfAttempts: Int = 0,
 )

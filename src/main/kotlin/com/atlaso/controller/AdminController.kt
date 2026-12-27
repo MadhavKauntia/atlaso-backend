@@ -21,6 +21,7 @@ import java.util.UUID
 @RequestMapping("/api/admin")
 class AdminController(
     private val adminService: AdminService,
+    private val printPdfJob: com.atlaso.service.PrintPdfJob,
 ) {
     /** Lightweight endpoint the dashboard uses to validate the admin key on login. */
     @GetMapping("/ping")
@@ -37,6 +38,14 @@ class AdminController(
     @PostMapping("/trips/{id}/nudge")
     fun nudge(@PathVariable id: UUID, @RequestBody(required = false) body: NudgeRequest?): ResponseEntity<NudgeResult> =
         ResponseEntity.ok(adminService.sendNudge(id, body?.couponCode, body?.generateCoupon ?: false))
+
+    /** Re-renders an order's print PDF now (synchronous, ~1 min). Safety net if the background render failed. */
+    @PostMapping("/orders/{id}/render-pdf")
+    fun renderPdf(@PathVariable id: UUID): ResponseEntity<Map<String, String?>> {
+        val outcome = printPdfJob.renderForOrder(id)
+        return if (outcome != null) ResponseEntity.ok(mapOf("outcome" to outcome.name))
+        else ResponseEntity.status(500).body(mapOf("error" to "Render failed, check the logs"))
+    }
 
     @GetMapping("/books")
     fun books(): ResponseEntity<List<AdminBookDto>> = ResponseEntity.ok(adminService.listBooks())

@@ -25,6 +25,19 @@ class AsyncConfig {
         return executor
     }
 
+    /** Single thread for after-payment print PDF renders: each is memory-heavy (~50 MB PDF, full-res
+     *  photos), so they run one at a time rather than competing. */
+    @Bean("printPdfExecutor")
+    fun printPdfExecutor(): Executor {
+        val executor = ThreadPoolTaskExecutor()
+        executor.corePoolSize = 1
+        executor.maxPoolSize = 1
+        executor.queueCapacity = 100
+        executor.setThreadNamePrefix("print-pdf-")
+        executor.initialize()
+        return executor
+    }
+
     /** Small pool for post-commit order side effects (receipt render + confirmation email), kept
      *  off the request thread so the Razorpay webhook can respond within its 5s budget. */
     @Bean("orderNotificationExecutor")

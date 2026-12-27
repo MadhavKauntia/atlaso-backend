@@ -52,6 +52,12 @@ class SlackNotifier(
         )
     }
 
+    /** Ops alert to #orders when an order's print PDF can't be rendered. */
+    @Async("slackExecutor")
+    fun notifyPrintPdfIssue(orderNumber: Long, message: String) {
+        post(ordersWebhookUrl, ":warning: ATL-$orderNumber print PDF: $message")
+    }
+
     private fun post(webhookUrl: String, text: String) {
         if (webhookUrl.isBlank()) {
             logger.debug("Slack webhook not configured; skipping message: {}", text)
