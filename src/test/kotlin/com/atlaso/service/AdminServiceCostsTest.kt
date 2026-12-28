@@ -1,5 +1,6 @@
 package com.atlaso.service
 
+import com.atlaso.controller.dto.OrderCostsRequest
 import com.atlaso.domain.order.Order
 import com.atlaso.domain.trip.Trip
 import com.atlaso.domain.trip.TripStatus
@@ -20,9 +21,10 @@ import java.util.UUID
 
 class AdminServiceCostsTest {
     private val orderRepo = mock<OrderRepository>()
+    private val payments = mock<PaymentService>()
     private val svc = AdminService(
         orderRepo, mock<BookRepository>(), mock<ReceiptRenderer>(), mock<PrintPdfStore>(), mock<PhotoRepository>(),
-        mock<PhotoResponseFactory>(), mock<TripRepository>(), mock<CouponService>(), mock<EmailService>(),
+        mock<PhotoResponseFactory>(), mock<TripRepository>(), mock<CouponService>(), mock<EmailService>(), payments,
         "", 10, 7, 30000,
     )
     private val id = UUID.randomUUID()
@@ -33,11 +35,12 @@ class AdminServiceCostsTest {
         whenever(orderRepo.findById(id)).thenReturn(Optional.of(order))
         whenever(orderRepo.save(any<Order>())).thenAnswer { it.arguments[0] }
 
-        val dto = svc.updateCosts(id, 120000, 15000, null)
+        val dto = svc.updateCosts(id, OrderCostsRequest(printCostMinor = 120000, packingCostMinor = 15000, razorpayFeeMinor = 7078))
 
         assertEquals(120000L, dto.printCostMinor)
         assertEquals(15000L, dto.packingCostMinor)
         assertNull(dto.shippingCostMinor)
+        assertEquals(7078L, dto.razorpayFeeMinor)
     }
 
     @Test
@@ -46,12 +49,29 @@ class AdminServiceCostsTest {
         whenever(orderRepo.findById(id)).thenReturn(Optional.of(order))
         whenever(orderRepo.save(any<Order>())).thenAnswer { it.arguments[0] }
 
-        assertNull(svc.updateCosts(id, null, null, null).shippingCostMinor)
+        assertNull(svc.updateCosts(id, OrderCostsRequest()).shippingCostMinor)
     }
 
     @Test
     fun `rejects negative costs`() {
-        assertThrows(IllegalArgumentException::class.java) { svc.updateCosts(id, -1, null, null) }
+        assertThrows(IllegalArgumentException::class.java) { svc.updateCosts(id, OrderCostsRequest(razorpayFeeMinor = -1)) }
         verify(orderRepo, never()).save(any<Order>())
+    }
+
+    @Test
+    fun `syncs the fee from the order's Razorpay payment`() {
+        whenever(orderRepo.findById(id)).thenReturn(Optional.of(order.copy(razorpayPaymentId = "pay_1")))
+        whenever(orderRepo.save(any<Order>())).thenAnswer { it.arguments[0] }
+        whenever(payments.fetchPayment("pay_1")).thenReturn(
+            PaymentService.RazorpayPayment("upi", 299900, null, null, "captured", "order_1", "INR", feeMinor = 7078)
+        )
+
+        assertEquals(7078L, svc.syncRazorpayFee(id).razorpayFeeMinor)
+    }
+
+    @Test
+    fun `refuses to sync a free order with no payment`() {
+        whenever(orderRepo.findById(id)).thenReturn(Optional.of(order))
+        assertThrows(IllegalArgumentException::class.java) { svc.syncRazorpayFee(id) }
     }
 }

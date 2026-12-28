@@ -35,10 +35,15 @@ class AdminController(
     fun ship(@PathVariable id: UUID, @RequestBody(required = false) body: ShipRequest?): ResponseEntity<AdminOrderDto> =
         ResponseEntity.ok(adminService.markShipped(id, body?.trackingNumber))
 
-    /** Sets the order's printing, packing and shipping costs (paise). */
+    /** Sets the order's printing, packing, shipping and Razorpay fee costs (paise). */
     @PutMapping("/orders/{id}/costs")
     fun costs(@PathVariable id: UUID, @RequestBody body: OrderCostsRequest): ResponseEntity<AdminOrderDto> =
-        ResponseEntity.ok(adminService.updateCosts(id, body.printCostMinor, body.packingCostMinor, body.shippingCostMinor))
+        ResponseEntity.ok(adminService.updateCosts(id, body))
+
+    /** Fetches the Razorpay fee for the order's payment and stores it. */
+    @PostMapping("/orders/{id}/razorpay-fee/sync")
+    fun syncRazorpayFee(@PathVariable id: UUID): ResponseEntity<AdminOrderDto> =
+        ResponseEntity.ok(adminService.syncRazorpayFee(id))
 
     /** Emails the trip owner a "your book is still waiting" nudge, optionally with an existing or freshly generated coupon. */
     @PostMapping("/trips/{id}/nudge")

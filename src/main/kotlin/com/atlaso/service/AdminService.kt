@@ -12,6 +12,7 @@ import com.atlaso.repository.OrderRepository
 import com.atlaso.repository.PhotoRepository
 import com.atlaso.repository.TripRepository
 import com.atlaso.controller.dto.NudgeResult
+import com.atlaso.controller.dto.OrderCostsRequest
 import com.atlaso.domain.trip.TripStatus
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
@@ -31,6 +32,7 @@ class AdminService(
     private val tripRepository: TripRepository,
     private val couponService: CouponService,
     private val emailService: EmailService,
+    private val paymentService: PaymentService,
     @Value("\${atlaso.nudge.offer-id:}") private val nudgeOfferId: String,
     @Value("\${atlaso.nudge.discount-percent:10}") private val nudgeDiscountPercent: Long,
     @Value("\${atlaso.nudge.coupon-validity-days:7}") private val nudgeCouponValidityDays: Long,
@@ -52,16 +54,33 @@ class AdminService(
         return AdminOrderDto.from(saved)
     }
 
-    /** Records what we spent printing, packing and shipping an order. Each value replaces the stored one; null clears it. */
+    /** Records what an order cost us: printing, packing, shipping and the Razorpay fee. Each value replaces the stored one; null clears it. */
     @Transactional
-    fun updateCosts(orderId: UUID, printCostMinor: Long?, packingCostMinor: Long?, shippingCostMinor: Long?): AdminOrderDto {
-        require(listOfNotNull(printCostMinor, packingCostMinor, shippingCostMinor).all { it >= 0 }) { "Costs can't be negative" }
+    fun updateCosts(orderId: UUID, costs: OrderCostsRequest): AdminOrderDto {
+        with(costs) {
+            require(listOfNotNull(printCostMinor, packingCostMinor, shippingCostMinor, razorpayFeeMinor).all { it >= 0 }) { "Costs can't be negative" }
+        }
         val order = orderRepository.findById(orderId).orElseThrow { RuntimeException("Order not found") }
-        order.printCostMinor = printCostMinor
-        order.packingCostMinor = packingCostMinor
-        order.shippingCostMinor = shippingCostMinor
+        order.printCostMinor = costs.printCostMinor
+        order.packingCostMinor = costs.packingCostMinor
+        order.shippingCostMinor = costs.shippingCostMinor
+        order.razorpayFeeMinor = costs.razorpayFeeMinor
         val saved = orderRepository.save(order)
-        logger.info("Order ATL-{} costs set: print={} packing={} shipping={}", saved.number, printCostMinor, packingCostMinor, shippingCostMinor)
+        logger.info("Order ATL-{} costs set: {}", saved.number, costs)
+        return AdminOrderDto.from(saved)
+    }
+
+    /** Pulls the Razorpay fee for an order's payment and stores it. For orders placed before the fee was recorded. */
+    @Transactional
+    fun syncRazorpayFee(orderId: UUID): AdminOrderDto {
+        val order = orderRepository.findById(orderId).orElseThrow { RuntimeException("Order not found") }
+        val paymentId = order.razorpayPaymentId
+            ?: throw IllegalArgumentException("This order has no Razorpay payment")
+        val fee = paymentService.fetchPayment(paymentId)?.feeMinor
+            ?: throw IllegalStateException("Razorpay didn't return a fee for $paymentId, check the logs")
+        order.razorpayFeeMinor = fee
+        val saved = orderRepository.save(order)
+        logger.info("Order ATL-{} Razorpay fee synced: {}", saved.number, fee)
         return AdminOrderDto.from(saved)
     }
 

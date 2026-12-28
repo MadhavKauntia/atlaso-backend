@@ -12,6 +12,7 @@ data class OrderCostsRequest(
     val printCostMinor: Long? = null,
     val packingCostMinor: Long? = null,
     val shippingCostMinor: Long? = null,
+    val razorpayFeeMinor: Long? = null,
 )
 
 /** Either an existing [couponCode], or [generateCoupon] for a fresh single-use code on the nudge offer. Neither = no coupon. */
@@ -56,6 +57,7 @@ data class AdminOrderDto(
     val printCostMinor: Long?,
     val packingCostMinor: Long?,
     val shippingCostMinor: Long?,
+    val razorpayFeeMinor: Long?,
 ) {
     companion object {
         fun from(o: Order) = AdminOrderDto(
@@ -88,6 +90,7 @@ data class AdminOrderDto(
             printCostMinor = o.printCostMinor,
             packingCostMinor = o.packingCostMinor,
             shippingCostMinor = o.shippingCostMinor,
+            razorpayFeeMinor = o.razorpayFeeMinor,
         )
     }
 }

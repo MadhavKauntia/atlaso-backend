@@ -43,6 +43,7 @@ class PaymentService(
         val status: String?,   // "captured" for a completed payment
         val orderId: String?,  // the razorpay order this payment settled
         val currency: String?,
+        val feeMinor: Long? = null, // Razorpay's fee incl. GST; set once the payment is captured
     )
 
     /**
@@ -70,6 +71,7 @@ class PaymentService(
                     status = n.get("status")?.asText()?.takeIf { it.isNotBlank() },
                     orderId = n.get("order_id")?.asText()?.takeIf { it.isNotBlank() && it != "null" },
                     currency = n.get("currency")?.asText()?.takeIf { it.isNotBlank() },
+                    feeMinor = n.get("fee")?.takeIf { it.isNumber }?.asLong(),
                 )
             }
         } catch (ex: Exception) {

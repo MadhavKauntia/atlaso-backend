@@ -127,6 +127,18 @@ class OrderServiceTest {
     }
 
     @Test
+    fun `records Razorpay's fee from the captured payment`() {
+        whenever(payment.fetchPayment(any())).thenReturn(pay().copy(feeMinor = 7078))
+        whenever(tripService.getTrip(tripId, userId)).thenReturn(Trip(id = tripId, name = "T", status = TripStatus.BOOK_GENERATED))
+        whenever(userRepo.findById(userId)).thenReturn(Optional.empty())
+        whenever(bookGen.getLatestBookByTripId(tripId, userId)).thenThrow(RuntimeException("no book"))
+        whenever(orderRepo.nextNumber()).thenReturn(8L)
+        whenever(orderRepo.save(any<Order>())).thenAnswer { it.arguments[0] }
+
+        assertEquals(7078L, svc.recordPaidOrder(checkout(), "pay_1").razorpayFeeMinor)
+    }
+
+    @Test
     fun `recordPaidOrder flags a conflicting capture instead of creating a second order`() {
         whenever(payment.fetchPayment(any())).thenReturn(pay())
         val existing = Order(number = 1L, trip = Trip(id = tripId, name = "T", status = TripStatus.ORDERED), amountMinor = 0L)
@@ -168,6 +180,7 @@ class OrderServiceTest {
         val order = svc.recordFreeOrder(tripId, userId, 1, "FREEBOOK", shipping())
 
         assertEquals(0L, order.amountMinor)
+        assertEquals(0L, order.razorpayFeeMinor) // no payment, no gateway fee
         assertEquals(expected, order.discountMinor) // full list price waived
         assertEquals("FREEBOOK", order.couponCode)
         assertNull(order.razorpayPaymentId)

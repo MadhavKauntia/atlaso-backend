@@ -120,4 +120,8 @@ data class Order(
 
     @Column(name = "shipping_cost_minor")
     var shippingCostMinor: Long? = null,
+
+    /** Razorpay's fee on the payment, GST included, in paise. 0 for free orders; null = unknown. */
+    @Column(name = "razorpay_fee_minor")
+    var razorpayFeeMinor: Long? = null,
 )

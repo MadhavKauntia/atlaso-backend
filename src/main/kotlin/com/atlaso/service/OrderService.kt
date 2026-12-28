@@ -113,6 +113,7 @@ class OrderService(
             razorpayOrderId = checkout.razorpayOrderId,
             razorpayPaymentId = razorpayPaymentId,
             paymentMethod = payment?.method,
+            razorpayFeeMinor = payment?.feeMinor,
             amountMinor = amountMinor,
             currency = "INR",
             quantity = qty,
@@ -209,6 +210,7 @@ class OrderService(
             razorpayOrderId = null,
             razorpayPaymentId = null,
             paymentMethod = null,
+            razorpayFeeMinor = 0, // no payment, so no gateway fee
             amountMinor = 0,
             currency = "INR",
             quantity = qty,
