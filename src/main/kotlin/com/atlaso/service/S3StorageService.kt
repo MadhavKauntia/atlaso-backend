@@ -6,6 +6,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Service
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
 import software.amazon.awssdk.core.sync.RequestBody
+import software.amazon.awssdk.http.apache.ApacheHttpClient
 import software.amazon.awssdk.regions.Region
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest
@@ -32,6 +33,16 @@ class S3StorageService(
     private val s3 = S3Client.builder()
         .region(region)
         .credentialsProvider(DefaultCredentialsProvider.create())
+        .httpClientBuilder(
+            ApacheHttpClient.builder()
+                // Idle timeout, not a total one: a read fails only after 30s with NO bytes arriving.
+                // A large photo on a slow link keeps streaming and is never cut off; a dead connection
+                // is, and the caller's retry takes over. (Same as the SDK default, pinned on purpose.)
+                .socketTimeout(Duration.ofSeconds(30))
+                .connectionTimeout(Duration.ofSeconds(10))
+                // Print renders download up to 8 photos at once, alongside regular traffic.
+                .maxConnections(50)
+        )
         .build()
 
     private val presigner = S3Presigner.builder()

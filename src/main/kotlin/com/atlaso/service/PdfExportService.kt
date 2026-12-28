@@ -2,29 +2,39 @@ package com.atlaso.service
 
 import com.atlaso.domain.book.Book
 import com.atlaso.domain.book.BookStatus
+import com.atlaso.domain.book.PhotoSlot
 import com.atlaso.repository.BookRepository
 import com.atlaso.repository.PhotoRepository
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import java.util.UUID
 
+/**
+ * Renders a book's print PDF. The slow part (downloading ~50 photos from storage) runs OUTSIDE any
+ * database transaction: the book is read in one short transaction and marked PDF_READY in another,
+ * so a render never pins a pooled DB connection for its whole duration.
+ */
 @Service
-@Transactional
 class PdfExportService(
     private val bookRepository: BookRepository,
     private val bookGenerationService: BookGenerationService,
     private val photoRepository: PhotoRepository,
-    private val storageService: StorageService,
     private val pdfRenderer: PdfRenderer,
     private val printPdfStore: PrintPdfStore,
+    private val printImageLoader: PrintImageLoader,
+    transactionManager: PlatformTransactionManager,
 ) {
     private val logger = LoggerFactory.getLogger(PdfExportService::class.java)
+    private val tx = TransactionTemplate(transactionManager)
 
-    private companion object {
-        const val IMAGE_LOAD_ATTEMPTS = 3
-        const val IMAGE_LOAD_BACKOFF_MS = 200L
+    /** What the renderer needs from the book, copied out of the read transaction. */
+    private data class PrintSnapshot(val title: String, val subtitle: String?, val pages: List<PrintPage>) {
+        val storageKeys get() = pages.flatMap { p -> p.slots.map { it.second } }
     }
+    private data class PrintPage(val pageNumber: Int, val slots: List<Pair<PhotoSlot, String>>)
 
     fun exportBook(bookId: UUID, userId: UUID, coverPng: ByteArray? = null, backPng: ByteArray? = null): Book {
         val book = bookGenerationService.getBookForUser(bookId, userId)
@@ -36,15 +46,12 @@ class PdfExportService(
             )
         }
 
-        book.status = BookStatus.EXPORTING_PDF
-        bookRepository.save(book)
-
+        setStatus(bookId, BookStatus.EXPORTING_PDF)
         try {
-            return renderAndStore(book, coverPng, backPng)
+            return renderAndStore(bookId, coverPng, backPng)
         } catch (e: Exception) {
             logger.error("PDF export failed for book {}", bookId, e)
-            book.status = BookStatus.FAILED
-            bookRepository.save(book)
+            setStatus(bookId, BookStatus.FAILED)
             throw e
         }
     }
@@ -56,76 +63,93 @@ class PdfExportService(
     }
 
     /**
-     * Renders the print PDF for an ordered book, after payment, using the cover PNGs uploaded at
-     * checkout. No ownership check: called only by [PrintPdfJob] for a recorded order. Never flips
-     * the book to EXPORTING_PDF/FAILED, so a failed background render doesn't disturb what the
-     * customer sees; the caller retries and alerts.
+     * After-payment print render, using the cover PNGs uploaded at checkout. No ownership check:
+     * called only by [PrintPdfJob] for a recorded order. Never flips the book to
+     * EXPORTING_PDF/FAILED, so a failed background render doesn't disturb what the customer sees;
+     * the caller retries and alerts.
      */
     fun exportForOrder(bookId: UUID): PrintRenderOutcome {
-        val book = bookRepository.findById(bookId).orElseThrow { BookNotFoundException(bookId) }
+        val (status, pdfUrl) = tx.execute {
+            bookRepository.findById(bookId).orElseThrow { BookNotFoundException(bookId) }.let { it.status to it.pdfUrl }
+        }!!
         val (front, back) = printPdfStore.loadCoverImages(bookId)
         // No uploaded cover (an older frontend exported before payment): keep that PDF rather than
         // overwrite it with a plain-text cover.
-        if (front == null && book.status == BookStatus.PDF_READY && book.pdfUrl != null) {
+        if (front == null && status == BookStatus.PDF_READY && pdfUrl != null) {
             return PrintRenderOutcome.KEPT_EXISTING
         }
-        renderAndStore(book, front, back)
+        renderAndStore(bookId, front, back)
         return if (front == null) PrintRenderOutcome.RENDERED_TEXT_COVER else PrintRenderOutcome.RENDERED
     }
 
     /** Renders front cover + interior + back cover into one PDF, stores it, and marks the book PDF_READY. */
-    private fun renderAndStore(book: Book, coverPng: ByteArray?, backPng: ByteArray?): Book {
-        val pageRenderDataList = book.pages.map { page ->
-            val slotDataList = page.slots.map { slot ->
-                val photo = try {
-                    photoRepository.findById(slot.photoId).orElse(null)
-                } catch (e: Exception) {
-                    logger.warn("Failed to find photo {} for slot", slot.photoId, e)
-                    null
-                }
-                // Retry transient S3 read failures before giving up — a single blip must
-                // not silently blank a slot in a book bound for print.
-                val imageBytes = if (photo == null) null else retryOrNull(
-                    attempts = IMAGE_LOAD_ATTEMPTS,
-                    backoffMs = IMAGE_LOAD_BACKOFF_MS,
-                    onError = { attempt, e -> logger.warn("Load attempt {}/{} failed for photo {}", attempt, IMAGE_LOAD_ATTEMPTS, slot.photoId, e) }
-                ) { storageService.load(photo.storageKey) }
-                if (photo != null && imageBytes == null) {
-                    logger.error("Could not load photo {} after {} attempts; slot will render as a placeholder", slot.photoId, IMAGE_LOAD_ATTEMPTS)
-                }
-                SlotRenderData(
-                    x = slot.position.x,
-                    y = slot.position.y,
-                    width = slot.size.width,
-                    height = slot.size.height,
-                    imageBytes = imageBytes,
-                    caption = slot.caption,
-                    rotation = slot.rotation,
-                    offsetX = slot.offsetX ?: 0.5,
-                    offsetY = slot.offsetY ?: 0.5,
-                    zoomScale = slot.zoomScale ?: 1.0
-                )
-            }
+    private fun renderAndStore(bookId: UUID, coverPng: ByteArray?, backPng: ByteArray?): Book {
+        val snapshot = tx.execute { snapshot(bookId) }!!
+
+        // Outside any transaction: the slow part. Throws if a photo can't be loaded, so a book bound
+        // for print never goes out with a blank slot.
+        val images = printImageLoader.loadAll(snapshot.storageKeys, "book $bookId")
+
+        val pages = snapshot.pages.map { page ->
             PageRenderData(
                 pageNumber = page.pageNumber,
-                slots = slotDataList
+                slots = page.slots.map { (slot, key) ->
+                    SlotRenderData(
+                        x = slot.position.x,
+                        y = slot.position.y,
+                        width = slot.size.width,
+                        height = slot.size.height,
+                        imageBytes = images.getValue(key),
+                        caption = slot.caption,
+                        rotation = slot.rotation,
+                        offsetX = slot.offsetX ?: 0.5,
+                        offsetY = slot.offsetY ?: 0.5,
+                        zoomScale = slot.zoomScale ?: 1.0,
+                    )
+                },
             )
         }
 
         // One print-ready file: front cover, interior pages, back cover.
         val printPdf = pdfRenderer.renderPrintBook(
-            title = book.title,
-            subtitle = book.subtitle,
-            pages = pageRenderDataList,
+            title = snapshot.title,
+            subtitle = snapshot.subtitle,
+            pages = pages,
             frontCoverPng = coverPng,
             backCoverPng = backPng
         )
-        val key = printPdfStore.save(book.id!!, printPdf)
-        logger.info("Saved print PDF for book {} ({} interior pages, {} bytes)", book.id, pageRenderDataList.size, printPdf.size)
+        val key = printPdfStore.save(bookId, printPdf)
+        logger.info("Saved print PDF for book {} ({} interior pages, {} bytes)", bookId, pages.size, printPdf.size)
 
-        book.pdfUrl = key
-        book.status = BookStatus.PDF_READY
-        return bookRepository.save(book)
+        return tx.execute {
+            val book = bookRepository.findById(bookId).orElseThrow { BookNotFoundException(bookId) }
+            book.pdfUrl = key
+            book.status = BookStatus.PDF_READY
+            bookRepository.save(book)
+        }!!
+    }
+
+    /** Reads the book's pages and each slot's storage key. Fails if a slot's photo no longer exists. */
+    private fun snapshot(bookId: UUID): PrintSnapshot {
+        val book = bookRepository.findById(bookId).orElseThrow { BookNotFoundException(bookId) }
+        val photoIds = book.pages.flatMap { p -> p.slots.map { it.photoId } }.toSet()
+        val keys = photoRepository.findAllById(photoIds).associate { it.id!! to it.storageKey }
+        val pages = book.pages.map { page ->
+            PrintPage(page.pageNumber, page.slots.map { slot ->
+                val key = keys[slot.photoId]
+                    ?: throw IllegalStateException("Photo ${slot.photoId} on page ${page.pageNumber} of book $bookId no longer exists")
+                slot to key
+            })
+        }
+        return PrintSnapshot(book.title, book.subtitle, pages)
+    }
+
+    private fun setStatus(bookId: UUID, status: BookStatus) {
+        tx.executeWithoutResult {
+            val book = bookRepository.findById(bookId).orElseThrow { BookNotFoundException(bookId) }
+            book.status = status
+            bookRepository.save(book)
+        }
     }
 
     @Transactional(readOnly = true)

@@ -14,8 +14,9 @@ import java.util.UUID
  *
  * Kicked off after the order commits ([renderForOrderAsync], from both the paid and free order
  * paths). [sweep] retries anything left pending, e.g. a render cut short by a deploy, and the
- * admin re-render endpoint calls [renderForOrder] directly. The book is locked once ordered, so a
- * late render still prints exactly what was bought. Re-rendering is idempotent (same output,
+ * admin re-render endpoint calls [renderForOrder] directly. A render marks the order as started,
+ * so the sweep doesn't pile a second render onto one that's merely slow. The book is locked once
+ * ordered, so a late render still prints exactly what was bought. Re-rendering is idempotent (same output,
  * same key).
  */
 @Service
@@ -30,6 +31,12 @@ class PrintPdfJob(
         const val MAX_ATTEMPTS = 3
         /** Leave fresh orders to the post-commit render before the sweep picks them up. */
         private val SWEEP_GRACE: Duration = Duration.ofMinutes(10)
+        /**
+         * A render that started this long ago without finishing is presumed dead (e.g. a deploy
+         * restarted the app mid-render) and becomes eligible for the sweep again. Renders normally
+         * take well under a minute; this leaves room for a very slow storage link.
+         */
+        val STALE_RENDER: Duration = Duration.ofMinutes(30)
     }
 
     @Async("printPdfExecutor")
@@ -48,30 +55,34 @@ class PrintPdfJob(
             return null
         }
         val started = System.currentTimeMillis()
+        // Targeted updates throughout (never save the whole order): the render takes a while, and
+        // writing back this stale copy would undo anything changed meanwhile, e.g. admin costs.
+        orderRepository.markPrintPdfStarted(orderId, Instant.now())
+        logger.info("Print PDF for ATL-{} (book {}): rendering", order.number, bookId)
         return try {
             val outcome = pdfExportService.exportForOrder(bookId)
-            order.printPdfAt = Instant.now()
-            orderRepository.save(order)
+            orderRepository.markPrintPdfDone(orderId, Instant.now())
             logger.info("Print PDF for ATL-{} (book {}): {} in {} ms", order.number, bookId, outcome, System.currentTimeMillis() - started)
             if (outcome == PrintRenderOutcome.RENDERED_TEXT_COVER) {
                 slackNotifier.notifyPrintPdfIssue(order.number, "no cover image was uploaded at checkout, so it was rendered with a plain-text cover. Check before printing.")
             }
             outcome
         } catch (e: Exception) {
-            order.printPdfAttempts += 1
-            orderRepository.save(order)
-            logger.error("Print PDF render failed for ATL-{} (attempt {}/{})", order.number, order.printPdfAttempts, MAX_ATTEMPTS, e)
-            if (order.printPdfAttempts == MAX_ATTEMPTS) {
+            orderRepository.recordPrintPdfFailure(orderId)
+            val attempts = orderRepository.findPrintPdfAttempts(orderId) ?: (order.printPdfAttempts + 1)
+            logger.error("Print PDF render failed for ATL-{} (attempt {}/{})", order.number, attempts, MAX_ATTEMPTS, e)
+            if (attempts == MAX_ATTEMPTS) {
                 slackNotifier.notifyPrintPdfIssue(order.number, "render failed $MAX_ATTEMPTS times (${e.message}). Re-render from the admin API: POST /api/admin/orders/${order.id}/render-pdf")
             }
             null
         }
     }
 
-    /** Retries orders whose print PDF is still pending (render interrupted or failed). */
+    /** Retries orders whose print PDF is still pending (render failed, or cut off and gone stale). */
     @Scheduled(fixedDelay = 600_000L, initialDelay = 180_000L) // every 10 min, 3 min after start
     fun sweep() {
-        val pending = orderRepository.findPendingPrintPdf(MAX_ATTEMPTS, Instant.now().minus(SWEEP_GRACE))
+        val now = Instant.now()
+        val pending = orderRepository.findPendingPrintPdf(MAX_ATTEMPTS, now.minus(SWEEP_GRACE), now.minus(STALE_RENDER))
         if (pending.isEmpty()) return
         logger.info("Print PDF sweep: {} pending order(s)", pending.size)
         pending.forEach { renderForOrder(it.id!!) }

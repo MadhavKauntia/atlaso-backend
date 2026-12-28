@@ -7,6 +7,8 @@ import com.atlaso.repository.OrderRepository
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.*
+import java.time.Duration
+import java.time.Instant
 import java.util.Optional
 import java.util.UUID
 
@@ -24,14 +26,33 @@ class PrintPdfJobTest {
     ).also { whenever(orderRepo.findById(it.id!!)).thenReturn(Optional.of(it)) }
 
     @Test
-    fun `a successful render marks the order done without alerting`() {
+    fun `a successful render marks the order started, then done, without alerting`() {
         val o = order()
         whenever(pdfExport.exportForOrder(bookId)).thenReturn(PrintRenderOutcome.RENDERED)
 
         assertEquals(PrintRenderOutcome.RENDERED, job.renderForOrder(o.id!!))
-        assertNotNull(o.printPdfAt)
-        verify(orderRepo).save(o)
+
+        inOrder(orderRepo, pdfExport) {
+            verify(orderRepo).markPrintPdfStarted(eq(o.id!!), any())
+            verify(pdfExport).exportForOrder(bookId)
+            verify(orderRepo).markPrintPdfDone(eq(o.id!!), any())
+        }
         verifyNoInteractions(slack)
+    }
+
+    @Test
+    fun `never writes back the whole order, so changes made during a long render survive`() {
+        val o = order()
+        whenever(pdfExport.exportForOrder(bookId)).thenReturn(PrintRenderOutcome.RENDERED)
+        job.renderForOrder(o.id!!)
+
+        val failing = order()
+        whenever(pdfExport.exportForOrder(bookId)).thenThrow(RuntimeException("boom"))
+        whenever(orderRepo.findPrintPdfAttempts(failing.id!!)).thenReturn(1)
+        job.renderForOrder(failing.id!!)
+
+        // Neither outcome saves the (stale) entity: only targeted column updates.
+        verify(orderRepo, never()).save(any<Order>())
     }
 
     @Test
@@ -40,7 +61,7 @@ class PrintPdfJobTest {
         whenever(pdfExport.exportForOrder(bookId)).thenReturn(PrintRenderOutcome.RENDERED_TEXT_COVER)
 
         job.renderForOrder(o.id!!)
-        assertNotNull(o.printPdfAt)
+        verify(orderRepo).markPrintPdfDone(eq(o.id!!), any())
         verify(slack).notifyPrintPdfIssue(eq(42L), any())
     }
 
@@ -48,25 +69,32 @@ class PrintPdfJobTest {
     fun `a failure counts the attempt and stays pending, alerting only when attempts run out`() {
         val first = order(attempts = 0)
         whenever(pdfExport.exportForOrder(bookId)).thenThrow(RuntimeException("boom"))
+        whenever(orderRepo.findPrintPdfAttempts(first.id!!)).thenReturn(1)
 
         assertNull(job.renderForOrder(first.id!!))
-        assertEquals(1, first.printPdfAttempts)
-        assertNull(first.printPdfAt)
+        verify(orderRepo).recordPrintPdfFailure(first.id!!)
+        verify(orderRepo, never()).markPrintPdfDone(any(), any())
         verifyNoInteractions(slack)
 
         val last = order(attempts = PrintPdfJob.MAX_ATTEMPTS - 1)
+        whenever(orderRepo.findPrintPdfAttempts(last.id!!)).thenReturn(PrintPdfJob.MAX_ATTEMPTS)
         job.renderForOrder(last.id!!)
-        assertEquals(PrintPdfJob.MAX_ATTEMPTS, last.printPdfAttempts)
         verify(slack).notifyPrintPdfIssue(eq(42L), argThat { contains("render-pdf") })
     }
 
     @Test
-    fun `the sweep renders every pending order`() {
+    fun `the sweep renders every pending order, skipping renders still in flight`() {
         val a = order(); val b = order()
-        whenever(orderRepo.findPendingPrintPdf(eq(PrintPdfJob.MAX_ATTEMPTS), any())).thenReturn(listOf(a, b))
+        val staleBefore = argumentCaptor<Instant>()
+        whenever(orderRepo.findPendingPrintPdf(eq(PrintPdfJob.MAX_ATTEMPTS), any(), staleBefore.capture())).thenReturn(listOf(a, b))
         whenever(pdfExport.exportForOrder(bookId)).thenReturn(PrintRenderOutcome.RENDERED)
 
+        val before = Instant.now()
         job.sweep()
+
         verify(pdfExport, times(2)).exportForOrder(bookId)
+        // Only renders started more than STALE_RENDER ago count as dead and get retried.
+        val cutoff = Duration.between(staleBefore.firstValue, before)
+        assertTrue(cutoff >= PrintPdfJob.STALE_RENDER.minusSeconds(1) && cutoff <= PrintPdfJob.STALE_RENDER.plusSeconds(1), "cutoff $cutoff")
     }
 }
