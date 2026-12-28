@@ -7,6 +7,13 @@ import java.util.UUID
 
 data class ShipRequest(val trackingNumber: String? = null)
 
+/** Fulfilment costs for an order, in paise. Each value replaces the stored one; null clears it. */
+data class OrderCostsRequest(
+    val printCostMinor: Long? = null,
+    val packingCostMinor: Long? = null,
+    val shippingCostMinor: Long? = null,
+)
+
 /** Either an existing [couponCode], or [generateCoupon] for a fresh single-use code on the nudge offer. Neither = no coupon. */
 data class NudgeRequest(val couponCode: String? = null, val generateCoupon: Boolean = false)
 
@@ -46,6 +53,9 @@ data class AdminOrderDto(
     val couponCode: String?,
     /** B2B co-brand — back cover reads "atlaso x <partnerName>". */
     val partnerName: String?,
+    val printCostMinor: Long?,
+    val packingCostMinor: Long?,
+    val shippingCostMinor: Long?,
 ) {
     companion object {
         fun from(o: Order) = AdminOrderDto(
@@ -75,6 +85,9 @@ data class AdminOrderDto(
             phone = o.phone,
             couponCode = o.couponCode,
             partnerName = o.partnerName,
+            printCostMinor = o.printCostMinor,
+            packingCostMinor = o.packingCostMinor,
+            shippingCostMinor = o.shippingCostMinor,
         )
     }
 }

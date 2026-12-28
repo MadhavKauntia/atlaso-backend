@@ -4,6 +4,7 @@ import com.atlaso.controller.dto.AdminBookDto
 import com.atlaso.controller.dto.AdminBookPreviewDto
 import com.atlaso.controller.dto.AdminOrderDto
 import com.atlaso.controller.dto.ShipRequest
+import com.atlaso.controller.dto.OrderCostsRequest
 import com.atlaso.controller.dto.NudgeRequest
 import com.atlaso.controller.dto.NudgeResult
 import com.atlaso.service.AdminService
@@ -33,6 +34,11 @@ class AdminController(
     @PostMapping("/orders/{id}/ship")
     fun ship(@PathVariable id: UUID, @RequestBody(required = false) body: ShipRequest?): ResponseEntity<AdminOrderDto> =
         ResponseEntity.ok(adminService.markShipped(id, body?.trackingNumber))
+
+    /** Sets the order's printing, packing and shipping costs (paise). */
+    @PutMapping("/orders/{id}/costs")
+    fun costs(@PathVariable id: UUID, @RequestBody body: OrderCostsRequest): ResponseEntity<AdminOrderDto> =
+        ResponseEntity.ok(adminService.updateCosts(id, body.printCostMinor, body.packingCostMinor, body.shippingCostMinor))
 
     /** Emails the trip owner a "your book is still waiting" nudge, optionally with an existing or freshly generated coupon. */
     @PostMapping("/trips/{id}/nudge")

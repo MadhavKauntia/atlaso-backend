@@ -52,6 +52,19 @@ class AdminService(
         return AdminOrderDto.from(saved)
     }
 
+    /** Records what we spent printing, packing and shipping an order. Each value replaces the stored one; null clears it. */
+    @Transactional
+    fun updateCosts(orderId: UUID, printCostMinor: Long?, packingCostMinor: Long?, shippingCostMinor: Long?): AdminOrderDto {
+        require(listOfNotNull(printCostMinor, packingCostMinor, shippingCostMinor).all { it >= 0 }) { "Costs can't be negative" }
+        val order = orderRepository.findById(orderId).orElseThrow { RuntimeException("Order not found") }
+        order.printCostMinor = printCostMinor
+        order.packingCostMinor = packingCostMinor
+        order.shippingCostMinor = shippingCostMinor
+        val saved = orderRepository.save(order)
+        logger.info("Order ATL-{} costs set: print={} packing={} shipping={}", saved.number, printCostMinor, packingCostMinor, shippingCostMinor)
+        return AdminOrderDto.from(saved)
+    }
+
     fun receiptPdf(orderId: UUID): Pair<ByteArray, String> {
         val order = orderRepository.findById(orderId).orElseThrow { RuntimeException("Order not found") }
         return receiptRenderer.render(order) to "atlaso-receipt-ATL-R-${order.number}.pdf"

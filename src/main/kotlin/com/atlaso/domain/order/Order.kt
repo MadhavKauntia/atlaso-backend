@@ -110,4 +110,14 @@ data class Order(
     /** Failed background render attempts; the retry sweep stops at [com.atlaso.service.PrintPdfJob.MAX_ATTEMPTS]. */
     @Column(name = "print_pdf_attempts", nullable = false)
     var printPdfAttempts: Int = 0,
+
+    /** Fulfilment costs entered from the admin panel, in paise. Null = not entered yet. */
+    @Column(name = "print_cost_minor")
+    var printCostMinor: Long? = null,
+
+    @Column(name = "packing_cost_minor")
+    var packingCostMinor: Long? = null,
+
+    @Column(name = "shipping_cost_minor")
+    var shippingCostMinor: Long? = null,
 )
