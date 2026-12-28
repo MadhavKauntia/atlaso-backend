@@ -41,6 +41,8 @@ dependencies {
 
 	// AWS S3
 	implementation("software.amazon.awssdk:s3:2.29.52")
+	// The S3 client's default sync HTTP client; declared so its timeouts can be configured explicitly.
+	implementation("software.amazon.awssdk:apache-client:2.29.52")
 
 	// EXIF metadata extraction
 	implementation("com.drewnoakes:metadata-extractor:2.19.0")

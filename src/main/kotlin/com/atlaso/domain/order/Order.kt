@@ -107,6 +107,10 @@ data class Order(
     @Column(name = "print_pdf_at")
     var printPdfAt: Instant? = null,
 
+    /** When the in-flight print PDF render started; the sweep leaves it alone until it goes stale. Null = none running. */
+    @Column(name = "print_pdf_started_at")
+    var printPdfStartedAt: Instant? = null,
+
     /** Failed background render attempts; the retry sweep stops at [com.atlaso.service.PrintPdfJob.MAX_ATTEMPTS]. */
     @Column(name = "print_pdf_attempts", nullable = false)
     var printPdfAttempts: Int = 0,
