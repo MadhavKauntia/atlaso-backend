@@ -52,14 +52,16 @@ class PhotoController(
         return ResponseEntity.ok(toResponse(photo))
     }
 
+    // Guest-deletable with the trip's guest token (removing a photo mid-upload, before sign-in);
+    // owner JWT after claim. Access is checked in the service.
     @DeleteMapping("/{photoId}")
     fun deletePhoto(
         @PathVariable tripId: UUID,
         @PathVariable photoId: UUID,
-        @AuthenticationPrincipal jwt: Jwt
+        @RequestHeader(value = "X-Guest-Token", required = false) guestToken: String?,
+        @AuthenticationPrincipal jwt: Jwt?
     ): ResponseEntity<Void> {
-        val userId = UUID.fromString(jwt.subject)
-        photoUploadService.deletePhoto(photoId, tripId, userId)
+        photoUploadService.deletePhoto(photoId, tripId, jwt?.subject?.let(UUID::fromString), guestToken)
         return ResponseEntity.noContent().build()
     }
 

@@ -324,8 +324,8 @@ class PhotoUploadService(
         }
     }
 
-    fun deletePhoto(photoId: UUID, tripId: UUID, userId: UUID) {
-        tripService.getTrip(tripId, userId)
+    fun deletePhoto(photoId: UUID, tripId: UUID, userId: UUID? = null, guestToken: String? = null) {
+        tripService.assertTripAccess(tripId, userId, guestToken) // owner JWT (claimed) or guest token
         val photo = photoRepository.findByIdAndTripId(photoId, tripId)
             .orElseThrow { PhotoNotFoundException(photoId) }
         storageService.delete(photo.storageKey)

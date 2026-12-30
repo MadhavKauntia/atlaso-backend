@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
+import org.mockito.kotlin.doThrow
+import org.mockito.kotlin.never
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
@@ -254,5 +256,48 @@ class PhotoUploadServiceTest {
         val result = svc.getPhotosForTrip(tripId, userId = UUID.randomUUID())
 
         assertEquals(listOf(noExif.id, first.id, second.id, third.id), result.map { it.id })
+    }
+
+    // --- deleting a photo (guest mid-upload, or owner) ---
+
+    private fun storedPhoto() = Photo(
+        id = photoId, trip = Trip(id = tripId, name = "T", status = TripStatus.UPLOADING_PHOTOS),
+        storageKey = key, thumbnailKey = "$tripId/${photoId}_thumb.jpg", originalFilename = "x.png",
+        contentType = "image/png", fileSize = 1, metadata = PhotoMetadata(width = 10, height = 10, takenAt = null, orientation = 1),
+    )
+
+    @Test
+    fun `a guest with the trip's token can delete a photo mid-upload`() {
+        val photo = storedPhoto()
+        whenever(photoRepo.findByIdAndTripId(photoId, tripId)).thenReturn(Optional.of(photo))
+
+        svc.deletePhoto(photoId, tripId, userId = null, guestToken = "guest-token")
+
+        verify(tripService).assertTripAccess(tripId, null, "guest-token")
+        verify(storage).delete(key)
+        verify(storage).delete(photo.thumbnailKey!!)
+        verify(photoRepo).delete(photo)
+    }
+
+    @Test
+    fun `the signed-in owner can delete a photo`() {
+        val owner = UUID.randomUUID()
+        val photo = storedPhoto()
+        whenever(photoRepo.findByIdAndTripId(photoId, tripId)).thenReturn(Optional.of(photo))
+
+        svc.deletePhoto(photoId, tripId, userId = owner, guestToken = null)
+
+        verify(tripService).assertTripAccess(tripId, owner, null)
+        verify(photoRepo).delete(photo)
+    }
+
+    @Test
+    fun `without the owner's sign-in or a valid guest token nothing is deleted`() {
+        doThrow(GuestTokenException("Invalid or missing guest token")).whenever(tripService).assertTripAccess(tripId, null, "wrong")
+
+        assertThrows(GuestTokenException::class.java) { svc.deletePhoto(photoId, tripId, userId = null, guestToken = "wrong") }
+
+        verify(storage, never()).delete(any())
+        verify(photoRepo, never()).delete(any())
     }
 }
