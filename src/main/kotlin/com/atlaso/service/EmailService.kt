@@ -50,7 +50,7 @@ class EmailService(
         }
         // Link to the trip's latest book (no bookId) so a user who regenerated after this email was
         // sent lands on their newest version, not the original v1 this notification was fired for.
-        val previewUrl = "$appUrl/trips/$tripId/preview"
+        val previewUrl = withUtm("$appUrl/trips/$tripId/preview", "book_ready")
         // Route the cover through the public, capability-gated cover endpoint (auth-free, keyed by
         // the book UUID). The per-photo /image endpoint can't be used here — it requires the owner's
         // JWT, which an email client's image request never has.
@@ -109,13 +109,13 @@ class EmailService(
                 </a>
                 <p style="font-size:13px;line-height:1.6;color:#8a7f6f;margin:22px 0 0;">
                   Or paste this link into your browser:<br/>
-                  <a href="$previewUrl" style="color:#c9352c;word-break:break-all;">$previewUrl</a>
+                  <a href="$previewUrl" style="color:#c9352c;word-break:break-all;">${previewUrl.substringBefore('?')}</a>
                 </p>
               </div>
               <p style="font-size:12px;color:#8a7f6f;text-align:center;margin:22px 0 0;line-height:1.6;">
                 Questions? Just reply to this email or write to
                 <a href="mailto:support@myatlaso.com" style="color:#c9352c;">support@myatlaso.com</a>.<br/>
-                Atlaso · <a href="https://myatlaso.com" style="color:#c9352c;">myatlaso.com</a>
+                Atlaso · <a href="${withUtm("https://myatlaso.com", "book_ready")}" style="color:#c9352c;">myatlaso.com</a>
               </p>
             </div>
           </body>
@@ -133,7 +133,7 @@ class EmailService(
             logger.warn("Brevo API key not configured — skipping nudge email for trip {}", tripId)
             return false
         }
-        val previewUrl = "$appUrl/trips/$tripId/preview"
+        val previewUrl = withUtm("$appUrl/trips/$tripId/preview", "nudge")
         val coverUrl = coverPhotoId?.let { "$appUrl/api/books/$bookId/cover" }
         val body = mapOf(
             "sender" to mapOf("name" to senderName, "email" to senderEmail),
@@ -286,7 +286,7 @@ class EmailService(
               <p style="font-size:12px;color:#8a7f6f;text-align:center;margin:22px 0 0;line-height:1.6;">
                 Questions? Just reply to this email or write to
                 <a href="mailto:support@myatlaso.com" style="color:#c9352c;">support@myatlaso.com</a>.<br/>
-                Atlaso · <a href="https://myatlaso.com" style="color:#c9352c;">myatlaso.com</a>
+                Atlaso · <a href="${withUtm("https://myatlaso.com", "order_confirmation")}" style="color:#c9352c;">myatlaso.com</a>
               </p>
             </div>
           </body>
@@ -306,6 +306,13 @@ class EmailService(
             }
             return "₹" + fmt.format(BigDecimal(minor).movePointLeft(2))
         }
+
+        /**
+         * Tags a link back to the site so PostHog attributes the visit to this email instead of
+         * "Direct" (email apps rarely pass a referrer). [campaign] names the email, e.g. "book_ready".
+         */
+        internal fun withUtm(url: String, campaign: String): String =
+            url + (if ('?' in url) "&" else "?") + "utm_source=email&utm_medium=email&utm_campaign=$campaign"
 
         private fun esc(s: String): String =
             s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
@@ -357,7 +364,7 @@ class EmailService(
                   <p style="font-size:12px;color:#8a7f6f;text-align:center;margin:22px 0 0;line-height:1.6;">
                     Questions? Just reply to this email or write to
                     <a href="mailto:support@myatlaso.com" style="color:#c9352c;">support@myatlaso.com</a>.<br/>
-                    Atlaso · <a href="https://myatlaso.com" style="color:#c9352c;">myatlaso.com</a>
+                    Atlaso · <a href="${withUtm("https://myatlaso.com", "nudge")}" style="color:#c9352c;">myatlaso.com</a>
                   </p>
                 </div>
               </body>

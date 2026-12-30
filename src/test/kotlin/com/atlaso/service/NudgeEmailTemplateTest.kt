@@ -48,6 +48,26 @@ class NudgeEmailTemplateTest {
     }
 }
 
+class EmailUtmTest {
+    @Test
+    fun `tags a link with email UTM params, keeping any existing query`() {
+        assertEquals(
+            "https://myatlaso.com/trips/t/preview?utm_source=email&utm_medium=email&utm_campaign=nudge",
+            EmailService.withUtm("https://myatlaso.com/trips/t/preview", "nudge"),
+        )
+        assertEquals(
+            "https://myatlaso.com/x?a=1&utm_source=email&utm_medium=email&utm_campaign=book_ready",
+            EmailService.withUtm("https://myatlaso.com/x?a=1", "book_ready"),
+        )
+    }
+
+    @Test
+    fun `the nudge email's footer link is tagged too`() {
+        val html = EmailService.buildNudgeHtml("Bindu", "Vietnam", "https://myatlaso.com/trips/t/preview", null, null)
+        assertTrue(html.contains("https://myatlaso.com?utm_source=email&utm_medium=email&utm_campaign=nudge"))
+    }
+}
+
 class NudgeCouponCodeTest {
     @Test
     fun `builds the code from the title letters, the percent and three unambiguous chars`() {
